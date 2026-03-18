@@ -32,12 +32,6 @@ class Screener(_YahooFinance):
     def _construct_urls(self, config, params):
         return [self.session.get(url=config["path"], params=p) for p in params]
 
-    def _get_symbol(self, response, params, **kwargs):
-        query_params = dict(parse.parse_qsl(parse.urlsplit(response.url).query))
-        screener_id = query_params["scrIds"]
-        key = next(k for k in SCREENERS if SCREENERS[k]["id"] == screener_id)
-        return key
-
     def _check_screen_ids(self, screen_ids):
         all_screeners = list(SCREENERS.keys())
         if not isinstance(screen_ids, list):
@@ -50,13 +44,6 @@ class Screener(_YahooFinance):
                 )
             )
         return screen_ids
-
-    @property
-    def available_screeners(self):
-        """Return list of keys available to pass to
-        :func:`Screener.get_screeners`
-        """
-        return list(SCREENERS.keys())
 
     def get_screeners(self, screen_ids, count=25):
         """Return list of predefined screeners from Yahoo Finance
