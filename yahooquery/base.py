@@ -35,7 +35,6 @@ class _YahooFinance:
         self.session = initialize_session(kwargs.pop("session", None), **kwargs)
         if self.username and self.password:
             self.login()
-        self.crumb = get_crumb(self.session)
 
     @property
     def symbols(self):
@@ -181,10 +180,6 @@ class _YahooFinance:
         urls = self._construct_urls(config, params, **kwargs)
         response_field = config["response_field"]
         try:
-            if isinstance(self.session, FuturesSession):
-                data = self._async_requests(response_field, urls, params, **kwargs)
-            else:
-                data = self._sync_requests(response_field, urls, params, **kwargs)
             return data
         except ValueError:
             return {"error": "HTTP 404 Not Found.  Please try again"}
