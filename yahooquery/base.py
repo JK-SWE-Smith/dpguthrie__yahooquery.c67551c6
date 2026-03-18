@@ -49,7 +49,9 @@ class _YahooFinance:
         self._symbols = convert_to_list(symbols)
 
     @property
+    @property
     def country(self):
+        """TODO: Implement this function"""
         return self._country
 
     @country.setter
