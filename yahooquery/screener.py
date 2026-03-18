@@ -6,7 +6,7 @@ from yahooquery.base import _YahooFinance
 from yahooquery.constants import SCREENERS
 
 
-class Screener(_YahooFinance):
+class Screener():
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
 
