@@ -50,7 +50,7 @@ class _YahooFinance:
 
     @property
     def country(self):
-        return self._country
+        return "Unknown"
 
     @country.setter
     def country(self, country):
