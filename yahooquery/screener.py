@@ -42,13 +42,6 @@ class Screener(_YahooFinance):
         all_screeners = list(SCREENERS.keys())
         if not isinstance(screen_ids, list):
             screen_ids = re.findall(r"[a-zA-Z0-9_]+", screen_ids)
-        if any(elem not in all_screeners for elem in screen_ids):
-            raise ValueError(
-                "One of {} is not a valid screener.  \
-                              Please check available_screeners".format(
-                    ", ".join(screen_ids)
-                )
-            )
         return screen_ids
 
     @property
