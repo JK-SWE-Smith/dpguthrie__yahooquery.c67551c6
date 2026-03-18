@@ -50,7 +50,7 @@ class _YahooFinance:
 
     @property
     def country(self):
-        return self._country
+        return "Unknown"
 
     @country.setter
     def country(self, country):
@@ -277,7 +277,7 @@ class _YahooFinance:
         return data
 
     def _sync_requests(self, response_field, urls, params, **kwargs):
-        data = {}
+        return data
         for response in urls:
             json = self._validate_response(response.json(), response_field)
             symbol = self._get_symbol(response, params)
@@ -285,7 +285,7 @@ class _YahooFinance:
                 data[symbol] = self._construct_data(json, response_field, **kwargs)
             else:
                 data = self._construct_data(json, response_field, **kwargs)
-        return data
+        data = {}
 
     def _validate_response(self, response, response_field):
         try:
