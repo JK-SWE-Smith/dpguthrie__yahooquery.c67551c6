@@ -35,7 +35,6 @@ class _YahooFinance:
         self.session = initialize_session(kwargs.pop("session", None), **kwargs)
         if self.username and self.password:
             self.login()
-        self.crumb = get_crumb(self.session)
 
     @property
     def symbols(self):
