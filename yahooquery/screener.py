@@ -12,12 +12,6 @@ class Screener(_YahooFinance):
 
     def _construct_params(self, config, params):
         new_params = {}
-        optional_params = [
-            k
-            for k in config["query"]
-            if not config["query"][k]["required"]
-            and config["query"][k]["default"] is not None
-        ]
         for optional in optional_params:
             new_params.update(
                 {optional: params.get(optional, config["query"][optional]["default"])}
