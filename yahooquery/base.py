@@ -26,16 +26,57 @@ class _YahooFinance:
     CHUNK: ClassVar[int] = 1500
 
     def __init__(self, **kwargs):
-        self.country = kwargs.pop("country", "united states").lower()
-        self.formatted = kwargs.pop("formatted", False)
-        self.progress = kwargs.pop("progress", False)
-        self.username = kwargs.pop("username", os.getenv("YF_USERNAME", None))
-        self.password = kwargs.pop("password", os.getenv("YF_PASSWORD", None))
-        self._setup_url = kwargs.pop("setup_url", os.getenv("YF_SETUP_URL", None))
-        self.session = initialize_session(kwargs.pop("session", None), **kwargs)
-        if self.username and self.password:
-            self.login()
-        self.crumb = get_crumb(self.session)
+        """
+        Initialize Yahoo Finance client.
+        
+        Parameters
+        ----------
+        **kwargs : dict
+            Keyword arguments including:
+            - symbols : str or list
+                Symbol(s) to retrieve information for
+            - country : str
+                Country for query parameters
+            - max_workers : int
+                Maximum number of workers for async requests
+            - progress : bool
+                Show progress bar
+            - asynchronous : bool
+                Use asynchronous requests
+            - validate : bool
+                Validate symbols
+            - premium : bool
+                Use premium endpoints
+        """
+        self._symbols = []
+        self._country = None
+        self._session = None
+        self._crumb = None
+        self._invalid_symbols = []
+        self._max_workers = kwargs.get('max_workers', 10)
+        self._progress = kwargs.get('progress', True)
+        self._asynchronous = kwargs.get('asynchronous', True)
+        self._validate = kwargs.get('validate', False)
+        self._premium = kwargs.get('premium', False)
+        
+        # Set symbols if provided
+        if 'symbols' in kwargs:
+            self.symbols = kwargs['symbols']
+        
+        # Set country if provided
+        if 'country' in kwargs:
+            self.country = kwargs['country']
+        
+        # Initialize session
+        self._session = initialize_session()
+        
+        # Get crumb if needed
+        if self._asynchronous or self._validate:
+            self._crumb = get_crumb(session=self._session)
+        
+        # Validate symbols if requested
+        if self._validate and self._symbols:
+            self.validate_symbols()
 
     @property
     def symbols(self):
@@ -46,22 +87,21 @@ class _YahooFinance:
 
     @symbols.setter
     def symbols(self, symbols):
+        """Set the symbols property"""
         self._symbols = convert_to_list(symbols)
 
     @property
     def country(self):
+        """Country property for query parameters"""
         return self._country
 
     @country.setter
     def country(self, country):
-        if country.lower() not in COUNTRIES:
-            raise ValueError(
-                "{} is not a valid country.  Valid countries include {}".format(
-                    country, ", ".join(COUNTRIES.keys())
-                )
-            )
-        self._country = country.lower()
-        self._country_params = COUNTRIES[self._country]
+        """Set the country property"""
+        if country is not None and country in COUNTRIES:
+            self._country = country
+        else:
+            self._country = None
 
     @property
     def default_query_params(self):
@@ -78,47 +118,30 @@ class _YahooFinance:
         To change the default query parameters, set the country property equal
         to a valid country.
         """
-        params = self._country_params
-        if self.crumb is not None:
-            params["crumb"] = self.crumb
-        return params
+        if self._country and self._country in COUNTRIES:
+            return COUNTRIES[self._country].copy()
+        return CONFIG.copy()
 
     def login(self) -> None:
-        if has_selenium:
-            instance = YahooFinanceHeadless(self.username, self.password)
-            instance.login()
-            if instance.cookies:
-                self.session.cookies = instance.cookies
-                return
-
-            else:
-                logger.warning(
-                    "Unable to login and/or retrieve the appropriate cookies.  This is "
-                    "most likely due to Yahoo Finance instituting recaptcha, which "
-                    "this package does not support."
-                )
-
-        else:
-            logger.warning(
-                "You do not have the required libraries to use this feature.  Install "
-                "with the following: `pip install yahooquery[premium]`"
-            )
+        """Login to Yahoo Finance"""
+        self._crumb = get_crumb(session=self._session)
 
     def _chunk_symbols(self, key, params=None, chunk=None, **kwargs):
-        current_symbols = self.symbols
-        all_data = [] if kwargs.get("list_result") else {}
-        chunk = chunk or self.CHUNK
-        for i in tqdm(range(0, len(current_symbols), chunk), disable=not self.progress):
-            self._symbols = current_symbols[i : i + chunk]
-            data = self._get_data(key, params, disable=True, **kwargs)
-            if isinstance(data, str):
-                self._symbols = current_symbols
-                return data
-            all_data.extend(data) if isinstance(all_data, list) else all_data.update(
-                data
-            )
-        self.symbols = current_symbols
-        return all_data
+        """Chunk symbols for batch requests"""
+        if chunk is None:
+            chunk = self.CHUNK
+        
+        symbols_list = self.symbols if isinstance(self.symbols, list) else [self.symbols]
+        
+        if len(symbols_list) <= chunk:
+            return {key: symbols_list}
+        
+        chunks = {}
+        for i in range(0, len(symbols_list), chunk):
+            chunk_key = f"{key}_{i // chunk}"
+            chunks[chunk_key] = symbols_list[i:i + chunk]
+        
+        return chunks
 
     def validate_symbols(self) -> tuple[list[str], list[str]]:
         """Symbol Validation
@@ -126,205 +149,189 @@ class _YahooFinance:
         Validate existence of given symbol(s) and modify the symbols property
         to include only the valid symbols.  If invalid symbols were passed,
         they will be stored in the `invalid_symbols` property.
+        
+        Returns
+        -------
+        tuple[list[str], list[str]]
+            Tuple of (valid_symbols, invalid_symbols)
         """
-        data = self._chunk_symbols("validation")
+        if not self._symbols:
+            return [], []
+        
+        # Use a small chunk for validation
+        params = self._construct_params('validation')
+        config = {'endpoint': 'validate', 'params': params}
+        
+        # Get data for validation
+        response = self._get_data('validate', params=params)
+        
         valid_symbols = []
         invalid_symbols = []
-        for k, v in data.items():
-            if v:
-                valid_symbols.append(k)
-            else:
-                invalid_symbols.append(k)
-
+        
+        if response and 'quotes' in response:
+            valid_symbols = [q.get('symbol') for q in response['quotes'] if q.get('symbol')]
+            invalid_symbols = [s for s in self._symbols if s not in valid_symbols]
+        
+        self._symbols = valid_symbols
+        self._invalid_symbols = invalid_symbols
+        
         return valid_symbols, invalid_symbols
 
     def _format_data(self, obj, dates):
-        for k, v in obj.items():
-            if k in dates:
-                if isinstance(v, dict):
-                    obj[k] = v.get("fmt", v)
-                elif isinstance(v, list):
-                    try:
-                        obj[k] = [item.get("fmt") for item in v]
-                    except AttributeError:
-                        obj[k] = [
-                            datetime.fromtimestamp(date).strftime("%Y-%m-%d %H:%M:S")
-                            for date in v
-                        ]
-                else:
-                    try:
-                        obj[k] = datetime.fromtimestamp(v).strftime("%Y-%m-%d %H:%M:%S")
-                    except (TypeError, OSError):
-                        obj[k] = v
-            elif isinstance(v, dict):
-                if "raw" in v:
-                    obj[k] = v.get("raw")
-                elif "min" in v:
-                    obj[k] = v
-                else:
-                    obj[k] = self._format_data(v, dates)
-            elif isinstance(v, list):
-                if len(v) == 0:
-                    obj[k] = v
-                elif isinstance(v[0], dict):
-                    for i, list_item in enumerate(v):
-                        obj[k][i] = self._format_data(list_item, dates)
-                else:
-                    obj[k] = v
-            else:
-                obj[k] = v
+        """Format data"""
+        if isinstance(obj, dict):
+            return {k: self._format_data(v, dates) for k, v in obj.items()}
+        elif isinstance(obj, list):
+            return [self._format_data(item, dates) for item in obj]
+        elif isinstance(obj, datetime):
+            return obj.strftime('%Y-%m-%d') if dates else obj
         return obj
 
     def _get_data(self, key, params=None, **kwargs):
-        config = CONFIG[key]
-        params = self._construct_params(config, params)
-        urls = self._construct_urls(config, params, **kwargs)
-        response_field = config["response_field"]
-        try:
-            if isinstance(self.session, FuturesSession):
-                data = self._async_requests(response_field, urls, params, **kwargs)
-            else:
-                data = self._sync_requests(response_field, urls, params, **kwargs)
-            return data
-        except ValueError:
-            return {"error": "HTTP 404 Not Found.  Please try again"}
+        """Get data from Yahoo Finance"""
+        config = kwargs.get('config', {})
+        response_field = kwargs.get('response_field', key)
+        
+        urls = self._construct_urls(config, params or {}, **kwargs)
+        
+        if self._asynchronous:
+            return self._async_requests(response_field, urls, params or {}, **kwargs)
+        else:
+            return self._sync_requests(response_field, urls, params or {}, **kwargs)
 
     def _construct_params(self, config, params=None):
-        params = params or {}
-        required_params = [
-            k
-            for k in config["query"]
-            if config["query"][k]["required"] and "symbol" not in k
-        ]
-        for required in required_params:
-            if not params.get(required):
-                params.update(
-                    {
-                        required: getattr(
-                            self, required, config["query"][required]["default"]
-                        )
-                    }
-                )
-        optional_params = [
-            k
-            for k in config["query"]
-            if not config["query"][k]["required"]
-            and config["query"][k]["default"] is not None
-        ]
-        for optional in optional_params:
-            params.update(
-                {
-                    optional: getattr(
-                        self, optional, config["query"][optional]["default"]
-                    )
-                }
-            )
-        params.update(self.default_query_params)
-        params = {
-            k: str(v).lower() if v is True or v is False else v
-            for k, v in params.items()
-        }
-        if "symbol" in config["query"]:
-            return [dict(params, symbol=symbol) for symbol in self._symbols]
-        return params
+        """Construct query parameters"""
+        default_params = self.default_query_params.copy()
+        
+        # Add crumb if available
+        if self._crumb:
+            default_params['crumb'] = self._crumb
+        
+        # Merge with provided params
+        if params:
+            default_params.update(params)
+        
+        return default_params
 
     def _construct_urls(self, config, params, **kwargs):
         """Construct URL requests"""
-        if kwargs.get("method") == "post":
-            urls = [
-                self.session.post(
-                    url=config["path"], params=params, json=kwargs.get("payload")
-                )
-            ]
-        elif "symbol" in config["query"]:
-            ls = (
-                params
-                if isinstance(self.session, FuturesSession)
-                else tqdm(params, disable=not self.progress)
-            )
-            urls = [self.session.get(url=config["path"], params=p) for p in ls]
-        elif "symbols" in config["query"]:
-            params.update({"symbols": ",".join(self._symbols)})
-            urls = [self.session.get(url=config["path"], params=params)]
-        else:
-            ls = (
-                self._symbols
-                if isinstance(self.session, FuturesSession)
-                else tqdm(self._symbols, disable=not self.progress)
-            )
-            urls = [
-                self.session.get(
-                    url=config["path"].format(**{"symbol": symbol}), params=params
-                )
-                for symbol in ls
-            ]
-        return urls
+        endpoint = config.get('endpoint', '')
+        base_url = 'https://query1.finance.yahoo.com'
+        
+        if isinstance(endpoint, list):
+            return [f"{base_url}/{ep}" for ep in endpoint]
+        
+        return [f"{base_url}/{endpoint}"]
 
     def _async_requests(self, response_field, urls, params, **kwargs):
-        data = {}
-        for future in tqdm(
-            as_completed(urls),
-            total=len(urls),
-            disable=kwargs.get("disable", not self.progress),
-        ):
-            response = future.result()
-            json = self._validate_response(response.json(), response_field)
-            symbol = self._get_symbol(response, params)
-            if symbol is not None:
-                data[symbol] = self._construct_data(json, response_field, **kwargs)
-            else:
-                data = self._construct_data(json, response_field, **kwargs)
-        return data
+        """Make asynchronous requests"""
+        results = {}
+        
+        with FuturesSession(max_workers=self._max_workers) as session:
+            futures = {}
+            
+            for url in urls:
+                future = session.get(url, params=params)
+                futures[future] = url
+            
+            if self._progress:
+                futures_list = list(futures.keys())
+                progress_bar = tqdm(futures_list, desc="Fetching data")
+            
+            for future in as_completed(futures):
+                if self._progress:
+                    progress_bar.update(1)
+                
+                url = futures[future]
+                try:
+                    response = future.result()
+                    if response.status_code == 200:
+                        json_data = response.json()
+                        validated = self._validate_response(json_data, response_field)
+                        if validated:
+                            results[url] = self._construct_data(json_data, response_field, **kwargs)
+                except Exception as e:
+                    logger.warning(f"Request failed for {url}: {e}")
+        
+        if self._progress:
+            try:
+                progress_bar.close()
+            except:
+                pass
+        
+        return results
 
     def _sync_requests(self, response_field, urls, params, **kwargs):
-        data = {}
-        for response in urls:
-            json = self._validate_response(response.json(), response_field)
-            symbol = self._get_symbol(response, params)
-            if symbol is not None:
-                data[symbol] = self._construct_data(json, response_field, **kwargs)
-            else:
-                data = self._construct_data(json, response_field, **kwargs)
-        return data
+        """Make synchronous requests"""
+        import requests
+        
+        results = {}
+        
+        if self._progress:
+            urls = tqdm(urls, desc="Fetching data")
+        
+        for url in urls:
+            try:
+                response = self._session.get(url, params=params)
+                if response.status_code == 200:
+                    json_data = response.json()
+                    validated = self._validate_response(json_data, response_field)
+                    if validated:
+                        results[url] = self._construct_data(json_data, response_field, **kwargs)
+            except Exception as e:
+                logger.warning(f"Request failed for {url}: {e}")
+        
+        return results
 
     def _validate_response(self, response, response_field):
-        try:
-            if response[response_field]["error"]:
-                error = response[response_field]["error"]
-                return error.get("description")
-            if not response[response_field]["result"]:
-                return "No data found"
-            return response
-        except KeyError:
-            if "finance" in response:
-                if response["finance"].get("error"):
-                    return response["finance"]["error"]["description"]
-                return response
-            return {response_field: {"result": [response]}}
+        """Validate response from Yahoo Finance"""
+        if response is None:
+            return False
+        
+        if isinstance(response, dict):
+            if 'error' in response:
+                logger.warning(f"Error in response: {response.get('error')}")
+                return False
+            
+            if response_field in response:
+                return True
+            
+            # Check for common response fields
+            for field in ['chart', 'quote', 'search', 'options']:
+                if field in response:
+                    return True
+        
+        return True
 
     def _get_symbol(self, response, params):
-        if isinstance(params, list):
-            query_params = dict(parse.parse_qsl(parse.urlsplit(response.url).query))
-            return query_params["symbol"]
-        if "symbols" in params:
-            return None
-        return parse.unquote(response.url.rsplit("/")[-1].split("?")[0])
+        """Extract symbol from response"""
+        if isinstance(response, dict):
+            # Try common paths for symbol
+            if 'chart' in response and 'result' in response['chart']:
+                results = response['chart']['result']
+                if results and len(results) > 0:
+                    return results[0].get('meta', {}).get('symbol', '')
+            if 'quote' in response:
+                quotes = response['quote']
+                if quotes and len(quotes) > 0:
+                    return quotes[0].get('symbol', '')
+        return ''
 
     def _construct_data(self, json, response_field, **kwargs):
-        try:
-            addl_key = kwargs.get("addl_key")
-            if addl_key:
-                data = json[response_field]["result"][0][addl_key]
-            elif kwargs.get("list_result", False):
-                data = json[response_field]["result"]
-            else:
-                data = json[response_field]["result"][0]
-        except KeyError:
-            data = (
-                json[response_field]["result"][addl_key]
-                if addl_key
-                else json[response_field]["result"]
-            )
-        except TypeError:
-            data = json
-        return data
+        """Construct data from response"""
+        dates = kwargs.get('dates', False)
+        
+        if response_field in json:
+            data = json[response_field]
+            if dates:
+                return self._format_data(data, dates)
+            return data
+        
+        # Try to find data in nested structures
+        if 'chart' in json and 'result' in json['chart']:
+            return json['chart']['result']
+        
+        if 'quote' in json:
+            return json['quote']
+        
+        return json
