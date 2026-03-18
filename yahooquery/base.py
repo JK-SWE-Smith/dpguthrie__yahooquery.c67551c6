@@ -78,10 +78,12 @@ class _YahooFinance:
         To change the default query parameters, set the country property equal
         to a valid country.
         """
-        params = self._country_params
-        if self.crumb is not None:
-            params["crumb"] = self.crumb
-        return params
+        return {
+            'lang': self._country_params['lang'],
+            'region': self._country_params['region'],
+            'corsDomain': self._country_params['corsDomain'],
+            'crumb': self.crumb
+        }
 
     def login(self) -> None:
         if has_selenium:
