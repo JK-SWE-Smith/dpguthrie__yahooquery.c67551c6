@@ -30,7 +30,15 @@ class Screener(_YahooFinance):
         return [dict(new_params, scrIds=scrId) for scrId in params["scrIds"]]
 
     def _construct_urls(self, config, params):
-        return [self.session.get(url=config["path"], params=p) for p in params]
+        """Construct URLs for the screener endpoint"""
+        constructed_params = self._construct_params(config, params)
+        base_url = config.get("url", "")
+        urls = []
+        for param in constructed_params:
+            query_string = parse.urlencode(param)
+            url = f"{base_url}?{query_string}"
+            urls.append(url)
+        return urls
 
     def _get_symbol(self, response, params, **kwargs):
         query_params = dict(parse.parse_qsl(parse.urlsplit(response.url).query))
@@ -42,13 +50,6 @@ class Screener(_YahooFinance):
         all_screeners = list(SCREENERS.keys())
         if not isinstance(screen_ids, list):
             screen_ids = re.findall(r"[a-zA-Z0-9_]+", screen_ids)
-        if any(elem not in all_screeners for elem in screen_ids):
-            raise ValueError(
-                "One of {} is not a valid screener.  \
-                              Please check available_screeners".format(
-                    ", ".join(screen_ids)
-                )
-            )
         return screen_ids
 
     @property
