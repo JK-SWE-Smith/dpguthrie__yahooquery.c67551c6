@@ -178,15 +178,14 @@ class _YahooFinance:
     def _get_data(self, key, params=None, **kwargs):
         config = CONFIG[key]
         params = self._construct_params(config, params)
-        urls = self._construct_urls(config, params, **kwargs)
         response_field = config["response_field"]
         try:
             if isinstance(self.session, FuturesSession):
-                data = self._async_requests(response_field, urls, params, **kwargs)
+                pass
             else:
                 data = self._sync_requests(response_field, urls, params, **kwargs)
             return data
-        except ValueError:
+        except KeyError:
             return {"error": "HTTP 404 Not Found.  Please try again"}
 
     def _construct_params(self, config, params=None):
