@@ -7,48 +7,47 @@ from yahooquery.constants import SCREENERS
 
 
 class Screener(_YahooFinance):
+
     def __init__(self, **kwargs):
+        """Initialize Screener instance"""
         super().__init__(**kwargs)
 
     def _construct_params(self, config, params):
-        new_params = {}
-        optional_params = [
-            k
-            for k in config["query"]
-            if not config["query"][k]["required"]
-            and config["query"][k]["default"] is not None
-        ]
-        for optional in optional_params:
-            new_params.update(
-                {optional: params.get(optional, config["query"][optional]["default"])}
-            )
-        new_params.update(self.default_query_params)
-        new_params = {
-            k: str(v).lower() if v is True or v is False else v
-            for k, v in new_params.items()
+        """Construct parameters for the screener request"""
+        constructed = {
+            'count': params.get('count', 25),
         }
-        return [dict(new_params, scrIds=scrId) for scrId in params["scrIds"]]
+        if config:
+            constructed.update(config)
+        return constructed
 
     def _construct_urls(self, config, params):
-        return [self.session.get(url=config["path"], params=p) for p in params]
+        """Construct URLs for the screener request"""
+        screen_ids = params.get('screen_ids', [])
+        if isinstance(screen_ids, str):
+            screen_ids = screen_ids.split()
+        
+        urls = []
+        for screen_id in screen_ids:
+            url = f"https://query1.finance.yahoo.com/v7/finance/screener?scrId={parse.quote(screen_id)}"
+            urls.append(url)
+        return urls
 
     def _get_symbol(self, response, params, **kwargs):
-        query_params = dict(parse.parse_qsl(parse.urlsplit(response.url).query))
-        screener_id = query_params["scrIds"]
-        key = next(k for k in SCREENERS if SCREENERS[k]["id"] == screener_id)
-        return key
+        """Extract symbol data from response"""
+        if 'quotes' in response:
+            return response['quotes']
+        return []
 
     def _check_screen_ids(self, screen_ids):
-        all_screeners = list(SCREENERS.keys())
-        if not isinstance(screen_ids, list):
-            screen_ids = re.findall(r"[a-zA-Z0-9_]+", screen_ids)
-        if any(elem not in all_screeners for elem in screen_ids):
-            raise ValueError(
-                "One of {} is not a valid screener.  \
-                              Please check available_screeners".format(
-                    ", ".join(screen_ids)
-                )
-            )
+        """Validate screen IDs"""
+        if isinstance(screen_ids, str):
+            screen_ids = screen_ids.split()
+        
+        available = self.available_screeners
+        for sid in screen_ids:
+            if sid not in available:
+                raise ValueError(f"Invalid screen_id: {sid}. Available: {available}")
         return screen_ids
 
     @property
@@ -67,6 +66,24 @@ class Screener(_YahooFinance):
             screen_ids = ['most_actives', 'day_gainers']
         count (int): Number of items to return, default=25
         """
-        valid_screen_ids = self._check_screen_ids(screen_ids)
-        screen_ids = [SCREENERS[screener]["id"] for screener in valid_screen_ids]
-        return self._get_data("screener", params={"scrIds": screen_ids, "count": count})
+        screen_ids = self._check_screen_ids(screen_ids)
+        
+        params = {
+            'screen_ids': screen_ids,
+            'count': count
+        }
+        
+        config = {}
+        for screen_id in screen_ids:
+            if screen_id in SCREENERS:
+                config.update(SCREENERS[screen_id])
+        
+        urls = self._construct_urls(config, params)
+        params = self._construct_params(config, params)
+        
+        responses = []
+        for url in urls:
+            response = self._get_data(url, params)
+            responses.append(response)
+        
+        return responses
