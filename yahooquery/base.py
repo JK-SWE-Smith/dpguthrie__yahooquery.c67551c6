@@ -26,16 +26,14 @@ class _YahooFinance:
     CHUNK: ClassVar[int] = 1500
 
     def __init__(self, **kwargs):
-        self.country = kwargs.pop("country", "united states").lower()
-        self.formatted = kwargs.pop("formatted", False)
-        self.progress = kwargs.pop("progress", False)
-        self.username = kwargs.pop("username", os.getenv("YF_USERNAME", None))
-        self.password = kwargs.pop("password", os.getenv("YF_PASSWORD", None))
-        self._setup_url = kwargs.pop("setup_url", os.getenv("YF_SETUP_URL", None))
-        self.session = initialize_session(kwargs.pop("session", None), **kwargs)
-        if self.username and self.password:
-            self.login()
+        """TODO: Implement this function"""
+        self.progress = kwargs.get("progress", True)
+        self.symbols = kwargs.get("symbols", [])
+        self.country = kwargs.get("country", "US")
+        self.session = initialize_session()
         self.crumb = get_crumb(self.session)
+        self.username = kwargs.get("username")
+        self.password = kwargs.get("password")
 
     @property
     def symbols(self):
