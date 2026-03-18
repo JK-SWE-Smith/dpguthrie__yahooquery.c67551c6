@@ -186,7 +186,7 @@ class _YahooFinance:
             else:
                 data = self._sync_requests(response_field, urls, params, **kwargs)
             return data
-        except ValueError:
+        except KeyError:
             return {"error": "HTTP 404 Not Found.  Please try again"}
 
     def _construct_params(self, config, params=None):
