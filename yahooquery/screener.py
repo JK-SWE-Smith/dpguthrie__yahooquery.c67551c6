@@ -52,6 +52,7 @@ class Screener(_YahooFinance):
         return screen_ids
 
     @property
+    @property
     def available_screeners(self):
         """Return list of keys available to pass to
         :func:`Screener.get_screeners`
