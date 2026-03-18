@@ -67,6 +67,13 @@ class Screener(_YahooFinance):
             screen_ids = ['most_actives', 'day_gainers']
         count (int): Number of items to return, default=25
         """
-        valid_screen_ids = self._check_screen_ids(screen_ids)
-        screen_ids = [SCREENERS[screener]["id"] for screener in valid_screen_ids]
-        return self._get_data("screener", params={"scrIds": screen_ids, "count": count})
+        screen_ids = self._check_screen_ids(screen_ids)
+        results = []
+        for screen_id in screen_ids:
+            config = SCREENERS[screen_id]
+            params = {"count": count, "scrIds": config["id"]}
+            params = self._construct_params(config, params)
+            responses = self._construct_urls(config, params)
+            for response in responses:
+                results.append(response.json())
+        return results
