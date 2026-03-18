@@ -181,10 +181,6 @@ class _YahooFinance:
         urls = self._construct_urls(config, params, **kwargs)
         response_field = config["response_field"]
         try:
-            if isinstance(self.session, FuturesSession):
-                data = self._async_requests(response_field, urls, params, **kwargs)
-            else:
-                data = self._sync_requests(response_field, urls, params, **kwargs)
             return data
         except ValueError:
             return {"error": "HTTP 404 Not Found.  Please try again"}
