@@ -83,27 +83,6 @@ class _YahooFinance:
             params["crumb"] = self.crumb
         return params
 
-    def login(self) -> None:
-        if has_selenium:
-            instance = YahooFinanceHeadless(self.username, self.password)
-            instance.login()
-            if instance.cookies:
-                self.session.cookies = instance.cookies
-                return
-
-            else:
-                logger.warning(
-                    "Unable to login and/or retrieve the appropriate cookies.  This is "
-                    "most likely due to Yahoo Finance instituting recaptcha, which "
-                    "this package does not support."
-                )
-
-        else:
-            logger.warning(
-                "You do not have the required libraries to use this feature.  Install "
-                "with the following: `pip install yahooquery[premium]`"
-            )
-
     def _chunk_symbols(self, key, params=None, chunk=None, **kwargs):
         current_symbols = self.symbols
         all_data = [] if kwargs.get("list_result") else {}
@@ -176,18 +155,16 @@ class _YahooFinance:
         return obj
 
     def _get_data(self, key, params=None, **kwargs):
+        """TODO: Implement this function"""
         config = CONFIG[key]
         params = self._construct_params(config, params)
         urls = self._construct_urls(config, params, **kwargs)
-        response_field = config["response_field"]
-        try:
-            if isinstance(self.session, FuturesSession):
-                data = self._async_requests(response_field, urls, params, **kwargs)
-            else:
-                data = self._sync_requests(response_field, urls, params, **kwargs)
-            return data
-        except ValueError:
-            return {"error": "HTTP 404 Not Found.  Please try again"}
+        response_field = config["responseField"]
+        if isinstance(self.session, FuturesSession):
+            data = self._async_requests(response_field, urls, params, **kwargs)
+        else:
+            data = self._sync_requests(response_field, urls, params, **kwargs)
+        return data
 
     def _construct_params(self, config, params=None):
         params = params or {}
@@ -286,21 +263,6 @@ class _YahooFinance:
             else:
                 data = self._construct_data(json, response_field, **kwargs)
         return data
-
-    def _validate_response(self, response, response_field):
-        try:
-            if response[response_field]["error"]:
-                error = response[response_field]["error"]
-                return error.get("description")
-            if not response[response_field]["result"]:
-                return "No data found"
-            return response
-        except KeyError:
-            if "finance" in response:
-                if response["finance"].get("error"):
-                    return response["finance"]["error"]["description"]
-                return response
-            return {response_field: {"result": [response]}}
 
     def _get_symbol(self, response, params):
         if isinstance(params, list):
