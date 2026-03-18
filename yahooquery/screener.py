@@ -12,12 +12,6 @@ class Screener(_YahooFinance):
 
     def _construct_params(self, config, params):
         new_params = {}
-        optional_params = [
-            k
-            for k in config["query"]
-            if not config["query"][k]["required"]
-            and config["query"][k]["default"] is not None
-        ]
         for optional in optional_params:
             new_params.update(
                 {optional: params.get(optional, config["query"][optional]["default"])}
@@ -30,7 +24,7 @@ class Screener(_YahooFinance):
         return [dict(new_params, scrIds=scrId) for scrId in params["scrIds"]]
 
     def _construct_urls(self, config, params):
-        return [self.session.get(url=config["path"], params=p) for p in params]
+        return [self.session.get(url=config["path"], params=params) for p in params]
 
     def _get_symbol(self, response, params, **kwargs):
         query_params = dict(parse.parse_qsl(parse.urlsplit(response.url).query))
